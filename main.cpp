@@ -1044,8 +1044,8 @@ struct Config {
     std::string optiBuild; // выбранная сборка OptiFine ("HD_U_I6"), пусто = автоматически лучшая
     std::string buildId;   // папка выбранной сборки в instances/ (loader/version/optiBuild — копия её настроек)
     std::string gameDir;   // пусто = стандартная
-    std::string lastNick, skinPath, capePath; // ник последнего запуска и файл скина (capePath оставлен для совместимости со старым config)
-    bool snapshots = false, showBeta = false, showAlpha = false, slideshow = true, skinSlim = false, showCape = false;
+    std::string lastNick, skinPath, capePath; // ник последнего запуска (для приветствия), свои файлы скина и плаща
+    bool snapshots = false, showBeta = false, showAlpha = false, slideshow = true, skinSlim = false, showCape = true;
     int ramMB = 4096, sel = -1, onLaunch = 0; // onLaunch: 0 оставить, 1 свернуть, 2 закрыть
     int lang = 0, theme = 0, gpu = 0;         // язык (0 ru, 1 en), тема оформления (0..4), видеокарта
     int style = 1, home = 1;                  // стиль: 0 Классический, 1 Жидкое стекло; главный экран: 0 Библиотека, 1 Игровой
@@ -1062,7 +1062,7 @@ static void SaveConfig() {
     json j; j["loader"] = cfg.loader; j["version"] = cfg.version; j["java"] = cfg.javaPath; j["bg"] = cfg.bg; j["shots"] = cfg.shotsDir;
     j["snap"] = cfg.snapshots; j["slide"] = cfg.slideshow; j["ram"] = cfg.ramMB; j["sel"] = cfg.sel; j["msid"] = MsId(); j["gamedir"] = cfg.gameDir; j["beta"] = cfg.showBeta; j["alpha"] = cfg.showAlpha; j["onlaunch"] = cfg.onLaunch;
     j["style"] = cfg.style; j["home"] = cfg.home; j["glassOpacity"] = cfg.glassOpacity; j["glassShine"] = cfg.glassShine; j["glassBlur"] = cfg.glassBlur; j["defaultSkin"] = cfg.defaultSkin; j["scene"] = cfg.charScene; j["charbg"] = cfg.charBg; j["lang"] = cfg.lang; j["theme"] = cfg.theme; j["gpu"] = cfg.gpu; j["round"] = cfg.rounded; j["mods"] = cfg.modsOn; j["logs"] = cfg.logsOn; j["jvm"] = cfg.jvmArgs; j["ofbuild"] = cfg.optiBuild;
-    j["build"] = cfg.buildId; j["lastnick"] = cfg.lastNick; j["skin"] = cfg.skinPath; j["slim"] = cfg.skinSlim; j["playsec"] = cfg.playSec; j["launches"] = cfg.launches;
+    j["build"] = cfg.buildId; j["lastnick"] = cfg.lastNick; j["skin"] = cfg.skinPath; j["cape"] = cfg.capePath; j["slim"] = cfg.skinSlim; j["showcape"] = cfg.showCape; j["playsec"] = cfg.playSec; j["launches"] = cfg.launches;
     for (auto& a : cfg.accs) j["accs"].push_back({{"type", a.type}, {"name", a.name}, {"uuid", a.uuid}, {"token", a.token}, {"refresh", a.refresh}});
     WriteAll(gCfgDir / "config.json", j.dump(2));
 }
@@ -1076,7 +1076,7 @@ static void LoadConfig() {
         cfg.style = j.value("style", 1); cfg.home = j.value("home", 1); cfg.glassOpacity = j.value("glassOpacity", .30f); cfg.glassShine = j.value("glassShine", .46f); cfg.glassBlur = j.value("glassBlur", .55f); cfg.defaultSkin = j.value("defaultSkin", 0); cfg.charScene = j.value("scene", true); cfg.charBg = j.value("charbg", ""); cfg.lang = j.value("lang", 0); cfg.gpu = j.value("gpu", 0); cfg.rounded = j.value("round", true);
         cfg.theme = j.contains("theme") ? j.value("theme", 0) : (j.value("light", false) ? 2 : 0); // старая светлая тема -> «Светлая»
         cfg.modsOn = j.value("mods", true); cfg.logsOn = j.value("logs", true); cfg.jvmArgs = j.value("jvm", ""); cfg.optiBuild = j.value("ofbuild", "");
-        cfg.buildId = j.value("build", ""); cfg.lastNick = j.value("lastnick", ""); cfg.skinPath = j.value("skin", ""); cfg.capePath.clear();
+        cfg.buildId = j.value("build", ""); cfg.lastNick = j.value("lastnick", ""); cfg.skinPath = j.value("skin", ""); cfg.capePath = j.value("cape", "");
         cfg.skinSlim = j.value("slim", false); cfg.showCape = j.value("showcape", true); cfg.playSec = j.value("playsec", 0LL); cfg.launches = j.value("launches", 0);
         if (j.contains("accs")) for (auto& a : j["accs"]) cfg.accs.push_back({a.value("type", 0), a.value("name", ""), a.value("uuid", ""), a.value("token", ""), a.value("refresh", "")});
     } catch (...) {}
@@ -1817,6 +1817,12 @@ static SkinPx SkinDefault(bool alex = false) { // стандартный Minecra
     if (alex) for (int y=20;y<32;y++) SkinFill(s,55,y,1,1,0,0,0,0);
     return s;
 }
+
+// Skin model geometry types (must be declared before rotation/render helpers).
+struct SV3 { float x, y, z; };
+struct SFace { float x[4], y[4], u[4], v[4], z, shade; int tex; }; // tex: 0 skin, 1 cape
+struct SkinPose { float yaw = 0, pitch = 0, headYaw = 0, headPitch = 0, wave = 0, capeTilt = 0.12f, armSwing = 0; bool slim = false, cape = false; };
+
 static SV3 sRotX(SV3 p, float a) { float c = cosf(a), s = sinf(a); return {p.x, p.y * c - p.z * s, p.y * s + p.z * c}; }
 static SV3 sRotY(SV3 p, float a) { float c = cosf(a), s = sinf(a); return {p.x * c + p.z * s, p.y, -p.x * s + p.z * c}; }
 static SV3 sRotZ(SV3 p, float a) { float c = cosf(a), s = sinf(a); return {p.x * c - p.y * s, p.x * s + p.y * c, p.z}; }
@@ -1892,11 +1898,13 @@ static bool LoadSkinFile(const std::string& path, SkinPx& o) { return DecodeImg(
 static void SkinLoadThread(int accType, std::string name, std::string token, std::string refresh, std::string uuid, std::string skinPath, std::string capePath) {
     SkinRes r; std::string msg;
     try {
-        bool needSkin = true;
+        bool needSkin = true, needCape = true;
         if (!skinPath.empty() && LoadSkinFile(skinPath, r.skin)) { r.hasSkin = true; r.local = true; needSkin = false; }
-        if (accType == 1 && !name.empty() && needSkin) { // Ely.by
-            Resp s = Http("https://skinsystem.ely.by/skins/" + UrlEnc(name) + ".png"); if (s.status == 200 && DecodeImg(s.body, r.skin)) r.hasSkin = true;
-        } else if (accType == 2 && !token.empty() && needSkin) { // Microsoft: профиль Minecraft
+        if (!capePath.empty() && LoadSkinFile(capePath, r.cape)) { r.hasCape = true; needCape = false; }
+        if (accType == 1 && !name.empty() && (needSkin || needCape)) { // Ely.by
+            if (needSkin) { Resp s = Http("https://skinsystem.ely.by/skins/" + UrlEnc(name) + ".png"); if (s.status == 200 && DecodeImg(s.body, r.skin)) r.hasSkin = true; }
+            if (needCape) { Resp s = Http("https://skinsystem.ely.by/cloaks/" + UrlEnc(name) + ".png"); if (s.status == 200 && DecodeImg(s.body, r.cape)) r.hasCape = true; }
+        } else if (accType == 2 && !token.empty() && (needSkin || needCape)) { // Microsoft: профиль Minecraft
             Resp pr = Http("https://api.minecraftservices.com/minecraft/profile", "GET", "", "Authorization: Bearer " + token + "\r\n");
             if (pr.status == 401 && !refresh.empty()) {
                 Account a; a.type = 2; a.name = name; a.uuid = uuid; a.token = token; a.refresh = refresh;
@@ -1909,10 +1917,15 @@ static void SkinLoadThread(int accType, std::string name, std::string token, std
                     if (JStr(s, "state") != "ACTIVE") continue;
                     Resp img = Http(JStr(s, "url")); if (img.status == 200 && DecodeImg(img.body, r.skin)) { r.hasSkin = true; r.slim = JStr(s, "variant") == "SLIM"; } break;
                 }
+                if (needCape && j.contains("capes") && j["capes"].is_array()) for (auto& s : j["capes"]) {
+                    if (JStr(s, "state") != "ACTIVE") continue;
+                    Resp img = Http(JStr(s, "url")); if (img.status == 200 && DecodeImg(img.body, r.cape)) r.hasCape = true; break;
+                }
             } else msg = T("Не удалось получить скин с аккаунта Microsoft", "Could not get the skin from the Microsoft account");
         }
     } catch (std::exception& e) { msg = e.what(); }
     if (r.hasSkin) { SkinFixLegacy(r.skin); if (!r.local && accType != 2) r.slim = SkinIsSlim(r.skin); }
+    if (r.hasCape) CapeTo64(r.cape);
     { std::lock_guard<std::mutex> l(gSkinMu); gSkinRes = std::move(r); gSkinReady = true; if (!msg.empty()) gSkinMsg = msg; }
     gSkinLoading = false;
 }
@@ -1962,7 +1975,7 @@ static float gLookHY = 0, gLookHP = 0, gLookBY = 0;
 static void DrawSkinModel(ImDrawList* dl, ImVec2 c, float sc, bool follow, float userYaw) {
     ImGuiIO& io = ImGui::GetIO(); float dt = std::min(io.DeltaTime, 0.05f);
     if (gWaveT >= 0.f) { gWaveT += dt; if (gWaveT > 2.8f) { gWaveT = -1.f; gFollowOn = true; } }
-    SkinPose P; P.slim = gSkinTex.v ? (gSkinLocal ? cfg.skinSlim : gSkinSlim) : (cfg.defaultSkin == 1); P.cape = false; // плащи временно отключены
+    SkinPose P; P.slim = gSkinTex.v ? (gSkinLocal ? cfg.skinSlim : gSkinSlim) : (cfg.defaultSkin == 1); P.cape = cfg.showCape && gHasCape && gCapeTex.v;
     float tHY = 0, tHP = 0, tBY = 0;
     if (follow && !gFollowOn) tHY = 0.30f; // до конца приветствия: голова повёрнута на зрителя
     if (follow && gFollowOn && ImGui::IsMousePosValid()) {
@@ -2548,11 +2561,13 @@ static void ScrSkins() {
         std::string f = PickImage(gHwnd);
         if (!f.empty()) { cfg.skinPath = f; SkinPx t; if (LoadSkinFile(f, t)) { SkinFixLegacy(t); cfg.skinSlim = SkinIsSlim(t); } SaveConfig(); }
     }
-    if (FancyBtn(T("Сбросить скин", "Reset skin"), ImVec2(bw, bhh), gSoft, !cfg.skinPath.empty())) { cfg.skinPath.clear(); SaveConfig(); }
+    if (FancyBtn(T("Выбрать плащ (PNG)...", "Choose cape (PNG)..."), ImVec2(bw, bhh), gSoft)) { std::string f = PickImage(gHwnd); if (!f.empty()) { cfg.capePath = f; SaveConfig(); } }
+    if (FancyBtn(T("Сбросить скин и плащ", "Reset skin and cape"), ImVec2(bw, bhh), gSoft, !cfg.skinPath.empty() || !cfg.capePath.empty())) { cfg.skinPath.clear(); cfg.capePath.clear(); SaveConfig(); }
     TD(T("Модель рук", "Arm model"));
     { int m = cfg.skinSlim ? 1 : 0, m0 = m; ImGui::BeginDisabled(cfg.skinPath.empty());
       ImGui::RadioButton(T("Классическая", "Classic"), &m, 0); ImGui::SameLine(); ImGui::RadioButton(T("Тонкая (Alex)", "Slim (Alex)"), &m, 1);
       ImGui::EndDisabled(); if (m != m0) { cfg.skinSlim = m == 1; SaveConfig(); } }
+    if (ImGui::Checkbox(T("Показывать плащ", "Show cape"), &cfg.showCape)) SaveConfig();
     if (FancyBtn(T("Помахать", "Wave"), ImVec2(bw, bhh), gSoft)) StartWave();
     if (FancyBtn(T("Обновить с аккаунта", "Refresh from account"), ImVec2(bw, bhh), gSoft, !gSkinLoading)) gSkinReload = true;
     if (a && a->type == 2 && !cfg.skinPath.empty()) {
