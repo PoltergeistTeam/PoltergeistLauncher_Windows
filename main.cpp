@@ -1532,28 +1532,89 @@ static ImFont* FSub() { return gFSub ? gFSub : ImGui::GetFont(); }
 
 // Универсальная поверхность. lvl: 0 - кнопка/чип, 1 - карточка, 2 - большая панель (с тенью). hot 0..1 - наведение/выбор. tint - своя подложка (для панелей).
 static void Surface(ImDrawList* dl, ImVec2 a, ImVec2 b, float rr, int lvl = 1, float hot = 0.f, const ImVec4* tint = nullptr) {
-    bool lt = Th().light, gl = GlassOn(); float h = b.y - a.y, w = b.x - a.x;
-    if (lvl >= 2) for (int k = 4; k >= 1; k--) dl->AddRectFilled(ImVec2(a.x - k * 2.f, a.y - k + 5 * gS), ImVec2(b.x + k * 2.f, b.y + k * 3.f + 5 * gS), BA(lt ? .025f : .05f), rr + k * 3.f);
-    if (gl && lvl >= 2 && gBgOK && gBlur[0].v) { // настоящее «матовое стекло»: размытая копия фона ровно под панелью
-        auto uv = [&](ImVec2 p) { return ImVec2(gBgUV0.x + p.x / gBgSz.x * (gBgUV1.x - gBgUV0.x), gBgUV0.y + p.y / gBgSz.y * (gBgUV1.y - gBgUV0.y)); };
-        ImVec2 u0 = uv(a), u1 = uv(b);
-        if (gBlur[1].v && gFade < 1.f) dl->AddImageRounded((ImTextureID)(intptr_t)gBlur[1].v, a, b, u0, u1, IM_COL32_WHITE, rr);
-        dl->AddImageRounded((ImTextureID)(intptr_t)gBlur[0].v, a, b, u0, u1, IM_COL32(255, 255, 255, (int)(255 * gFade * cfg.glassBlur)), rr);
-        dl->AddRectFilled(a, b, U32(ImVec4(Th().bg2.x, Th().bg2.y, Th().bg2.z, lt ? .16f : cfg.glassOpacity)), rr); // оттенок темы, как у фона
+    const bool lt = Th().light, gl = GlassOn();
+    const float h = b.y - a.y, w = b.x - a.x;
+    const float density = std::clamp(cfg.glassOpacity, .08f, .70f);
+    const float shine = std::clamp(cfg.glassShine, .05f, .90f);
+
+    // Мягкая глубина под поверхностью: тень не должна превращаться в серую рамку.
+    if (lvl >= 2) {
+        for (int k = 5; k >= 1; --k) {
+            float spread = (float)k * (gl ? 1.65f : 2.f) * gS;
+            dl->AddRectFilled(ImVec2(a.x - spread, a.y + spread * .45f + 4.f * gS),
+                              ImVec2(b.x + spread, b.y + spread * 1.5f + 4.f * gS),
+                              BA(gl ? .018f : (lt ? .025f : .05f)), rr + spread);
+        }
     }
+
+    if (gl && lvl >= 2 && gBgOK && gBlur[0].v) {
+        // Размытая подложка. Ползунок управляет интенсивностью матирования,
+        // а не белой заливкой поверх изображения.
+        auto uv = [&](ImVec2 p) {
+            return ImVec2(gBgUV0.x + p.x / gBgSz.x * (gBgUV1.x - gBgUV0.x),
+                          gBgUV0.y + p.y / gBgSz.y * (gBgUV1.y - gBgUV0.y));
+        };
+        ImVec2 u0 = uv(a), u1 = uv(b);
+        if (gBlur[1].v && gFade < 1.f)
+            dl->AddImageRounded((ImTextureID)(intptr_t)gBlur[1].v, a, b, u0, u1, IM_COL32_WHITE, rr);
+        dl->AddImageRounded((ImTextureID)(intptr_t)gBlur[0].v, a, b, u0, u1,
+                            IM_COL32(255, 255, 255, (int)(255 * gFade * cfg.glassBlur)), rr);
+    }
+
     if (tint) dl->AddRectFilled(a, b, U32(*tint), rr);
+
     if (gl) {
-        dl->AddRectFilled(a, b, lt ? WA(.34f + .14f * hot) : WA(cfg.glassOpacity + .055f * hot), rr);                                                       // стеклянная заливка
-        dl->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + h * .5f), lt ? WA(.26f) : WA(cfg.glassShine * .16f), rr, ImDrawFlags_RoundCornersTop);   // верхний блик
-        dl->AddRectFilled(ImVec2(a.x + 1, b.y - h * .22f), ImVec2(b.x - 1, b.y - 1), lt ? WA(.14f) : WA(cfg.glassShine * .075f), rr, ImDrawFlags_RoundCornersBottom); // свет снизу (преломление)
-        dl->AddRect(ImVec2(a.x + 2, a.y + 2), ImVec2(b.x - 2, b.y - 2), lt ? WA(.35f) : WA(.05f), std::max(0.f, rr - 2.f), 0, 1.f);               // внутренняя кромка
-        dl->AddRect(a, b, lt ? BA(.08f) : WA(.10f), rr, 0, 1.2f);                                                                                // общая кромка
-        dl->PushClipRect(a, ImVec2(b.x, a.y + h * .45f), true); dl->AddRect(a, b, lt ? WA(.95f) : WA(cfg.glassShine), rr, 0, 1.5f); dl->PopClipRect();      // яркая верхняя кромка
-        dl->PushClipRect(ImVec2(a.x, b.y - h * .30f), b, true); dl->AddRect(a, b, lt ? BA(.12f) : WA(.17f), rr, 0, 1.2f); dl->PopClipRect();      // мягкая нижняя
-        if (rr > 3.f && w > rr * 3.f) dl->AddLine(ImVec2(a.x + rr * .9f, a.y + 1.5f), ImVec2(b.x - rr * .9f, a.y + 1.5f), lt ? WA(.95f) : WA(.45f), 1.4f);
+        // Плотность теперь усиливает тонирование самой темы, а не белый слой.
+        // Поэтому тёмное стекло остаётся тёмным даже при высокой плотности.
+        const float tintAlpha = (lt ? .045f : .035f) + density * (lt ? .105f : .115f);
+        ImVec4 baseTint = Th().bg2;
+        baseTint.w = tintAlpha + .025f * hot;
+        dl->AddRectFilled(a, b, U32(baseTint), rr);
+
+        // Нижняя внутренняя тень создаёт ощущение толщины/скруглённого объёма.
+        dl->AddRectFilled(ImVec2(a.x + 1.f, b.y - h * .22f),
+                          ImVec2(b.x - 1.f, b.y - 1.f),
+                          BA(lt ? .025f : .075f), rr, ImDrawFlags_RoundCornersBottom);
+
+        // Широкое, очень слабое отражение сверху — без белой полупрозрачной половины.
+        const float topA = (lt ? .075f : .035f) + shine * (lt ? .13f : .105f);
+        dl->AddRectFilled(ImVec2(a.x + 1.f, a.y + 1.f),
+                          ImVec2(b.x - 1.f, a.y + h * .20f),
+                          WA(topA), rr, ImDrawFlags_RoundCornersTop);
+        dl->AddRectFilled(ImVec2(a.x + rr * .65f, a.y + 2.f),
+                          ImVec2(b.x - rr * .65f, a.y + std::max(3.f, h * .045f)),
+                          WA((lt ? .12f : .075f) + shine * .16f),
+                          std::max(1.f, rr * .45f));
+
+        // Многослойная кромка: внешний контур, внутренняя светлая грань и нижний bevel.
+        dl->AddRect(a, b, BA(lt ? .045f : .16f), rr, 0, 1.6f * gS);
+        dl->AddRect(ImVec2(a.x + 1.2f, a.y + 1.2f),
+                    ImVec2(b.x - 1.2f, b.y - 1.2f),
+                    WA((lt ? .18f : .075f) + shine * (lt ? .20f : .12f)),
+                    std::max(0.f, rr - 1.2f), 0, 1.0f * gS);
+
+        // Верхняя грань ловит свет; боковые и нижняя остаются темнее — имитация 3D bevel.
+        dl->PushClipRect(a, ImVec2(b.x, a.y + h * .42f), true);
+        dl->AddRect(a, b, WA((lt ? .36f : .15f) + shine * (lt ? .48f : .34f)),
+                    rr, 0, (1.35f + shine * .55f) * gS);
+        dl->PopClipRect();
+        dl->PushClipRect(ImVec2(a.x, b.y - h * .34f), b, true);
+        dl->AddRect(a, b, BA(lt ? .045f : .20f), rr, 0, 1.35f * gS);
+        dl->PopClipRect();
+
+        // Тонкая длинная отражённая полоса, как на полированной стеклянной кромке.
+        if (rr > 3.f && w > rr * 3.f) {
+            dl->AddLine(ImVec2(a.x + rr * .9f, a.y + 2.2f),
+                        ImVec2(b.x - rr * .9f, a.y + 2.2f),
+                        WA((lt ? .22f : .10f) + shine * .24f), 1.15f * gS);
+            dl->AddLine(ImVec2(a.x + rr * 1.2f, b.y - 2.0f),
+                        ImVec2(b.x - rr * 1.2f, b.y - 2.0f),
+                        BA(lt ? .035f : .13f), 1.0f * gS);
+        }
     } else {
         dl->AddRectFilled(a, b, lt ? BA(.06f + .04f * hot) : WA(.070f + .050f * hot), rr);
-        dl->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + h * .45f), lt ? WA(.20f) : WA(.030f), rr, ImDrawFlags_RoundCornersTop);
+        dl->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + h * .45f),
+                          lt ? WA(.20f) : WA(.030f), rr, ImDrawFlags_RoundCornersTop);
         dl->AddRect(a, b, U32(Th().border), rr, 0, 1.f);
     }
     if (hot > 0.01f) dl->AddRect(a, b, AccA(.60f * hot), rr, 0, 1.5f * gS);
@@ -3325,9 +3386,10 @@ static void ScrSettings() {
         }
         if (cfg.style == 1) {
             TD(T("НАСТРОЙКА ЖИДКОГО СТЕКЛА", "LIQUID GLASS TUNING"));
-            if (ImGui::SliderFloat(T("Плотность стекла", "Glass opacity"), &cfg.glassOpacity, .08f, .70f, "%.2f")) SaveConfig();
+            if (ImGui::SliderFloat(T("Плотность стекла", "Glass thickness"), &cfg.glassOpacity, .08f, .70f, "%.2f")) SaveConfig();
             if (ImGui::SliderFloat(T("Яркость бликов", "Highlight intensity"), &cfg.glassShine, .05f, .90f, "%.2f")) SaveConfig();
-            if (ImGui::SliderFloat(T("Сила размытия", "Blur intensity"), &cfg.glassBlur, 0.f, 1.f, "%.2f")) SaveConfig();
+            if (ImGui::SliderFloat(T("Матирование фона", "Background frosting"), &cfg.glassBlur, 0.f, 1.f, "%.2f")) SaveConfig();
+            ImGui::TextDisabled(T("Плотность усиливает оттенок и глубину, не выбеливая стекло.", "Density adds tint and depth without washing the glass out."));
             ImGui::TextDisabled(T("Изменения применяются сразу и сохраняются автоматически.", "Changes apply immediately and are saved automatically."));
         }
         ImGui::Dummy(ImVec2(0, em * .2f));
