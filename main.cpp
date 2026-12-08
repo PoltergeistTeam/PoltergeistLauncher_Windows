@@ -1569,21 +1569,32 @@ static void Surface(ImDrawList* dl, ImVec2 a, ImVec2 b, float rr, int lvl = 1, f
         const float tintAlpha = (lt ? .025f : .045f) + density * (lt ? .055f : .075f);
         ImVec4 baseTint = Th().bg2;
         baseTint.w = tintAlpha + .012f * hot;
-        const ImU32 tintTop = U32(ImVec4(baseTint.x, baseTint.y, baseTint.z, baseTint.w * 1.12f));
-        const ImU32 tintBottom = U32(ImVec4(baseTint.x * (lt ? .96f : .78f), baseTint.y * (lt ? .97f : .80f), baseTint.z * (lt ? .99f : .84f), baseTint.w * 1.35f));
-        dl->AddRectFilledMultiColor(a, b, tintTop, tintTop, tintBottom, tintBottom);
+        const ImU32 tintBody = U32(ImVec4(baseTint.x, baseTint.y, baseTint.z, baseTint.w));
+        const ImU32 tintLower = U32(ImVec4(baseTint.x * (lt ? .97f : .82f), baseTint.y * (lt ? .98f : .84f), baseTint.z * (lt ? .99f : .88f), baseTint.w * 1.22f));
+        // Every glass layer follows the same rounded silhouette. The old full-rect
+        // multicolor fills and rectangular clip cuts exposed tiny square corners.
+        dl->AddRectFilled(a, b, tintBody, rr);
+        const float sideInset = std::min(rr * .72f, w * .12f);
+        if (h > rr * 1.8f && w > rr * 2.0f) {
+            dl->AddRectFilled(ImVec2(a.x + sideInset, a.y + rr * .62f),
+                              ImVec2(b.x - sideInset, a.y + h * .18f),
+                              U32(ImVec4(baseTint.x, baseTint.y, baseTint.z, baseTint.w * .34f)), 0.f);
+            dl->AddRectFilled(ImVec2(a.x + 1.f, b.y - h * .25f),
+                              ImVec2(b.x - 1.f, b.y - 1.f), tintLower, rr,
+                              ImDrawFlags_RoundCornersBottom);
+        }
         dl->AddRect(a, b, U32(Th().bg2), rr, 0, (1.0f + density * 1.8f) * gS);
 
-        // Inner lower absorption: gives the panel a rounded optical body.
+        // Inner lower absorption: rounded only at the bottom, never a square mask.
         dl->AddRectFilled(ImVec2(a.x + 1.f, b.y - h * .24f),
                           ImVec2(b.x - 1.f, b.y - 1.f),
                           BA((lt ? .018f : .045f) + density * .025f), rr, ImDrawFlags_RoundCornersBottom);
 
-        // Narrow, soft top reflection; avoids the old white-wash band.
+        // Narrow top reflection inset from the curved corners.
         const float topA = (lt ? .035f : .025f) + shine * (lt ? .095f : .075f);
-        dl->AddRectFilledMultiColor(ImVec2(a.x + 1.f, a.y + 1.f),
-                                    ImVec2(b.x - 1.f, a.y + h * .16f),
-                                    WA(topA), WA(topA * .42f), WA(0.f), WA(0.f));
+        dl->AddRectFilled(ImVec2(a.x + sideInset, a.y + 1.f),
+                          ImVec2(b.x - sideInset, a.y + h * .13f),
+                          WA(topA), std::max(0.f, rr - sideInset), ImDrawFlags_RoundCornersTop);
 
         // Side rim reflections create the rounded, lens-like edge of a glass sheet.
         const float rimA = .035f + shine * .10f + density * .035f;
@@ -1598,14 +1609,18 @@ static void Surface(ImDrawList* dl, ImVec2 a, ImVec2 b, float rr, int lvl = 1, f
                     WA((lt ? .18f : .075f) + shine * (lt ? .20f : .12f)),
                     std::max(0.f, rr - 1.2f), 0, 1.0f * gS);
 
-        // Верхняя грань ловит свет; боковые и нижняя остаются темнее — имитация 3D bevel.
-        dl->PushClipRect(a, ImVec2(b.x, a.y + h * .42f), true);
-        dl->AddRect(a, b, WA((lt ? .36f : .15f) + shine * (lt ? .48f : .34f)),
-                    rr, 0, (1.35f + shine * .55f) * gS);
-        dl->PopClipRect();
-        dl->PushClipRect(ImVec2(a.x, b.y - h * .34f), b, true);
-        dl->AddRect(a, b, BA(lt ? .045f : .20f), rr, 0, 1.35f * gS);
-        dl->PopClipRect();
+        // Full rounded contours replace rectangular clip-rect cuts. A short top
+        // rim and bottom inner line provide the bevel without clipped square ends.
+        dl->AddRect(a, b, WA((lt ? .24f : .105f) + shine * (lt ? .28f : .18f)),
+                    rr, 0, (1.15f + shine * .35f) * gS);
+        if (w > rr * 2.5f) {
+            dl->AddLine(ImVec2(a.x + rr, a.y + 1.8f * gS),
+                        ImVec2(b.x - rr, a.y + 1.8f * gS),
+                        WA((lt ? .18f : .085f) + shine * .16f), 1.0f * gS);
+            dl->AddLine(ImVec2(a.x + rr, b.y - 1.8f * gS),
+                        ImVec2(b.x - rr, b.y - 1.8f * gS),
+                        BA(lt ? .025f : .095f), 1.0f * gS);
+        }
 
         // Тонкая длинная отражённая полоса, как на полированной стеклянной кромке.
         if (rr > 3.f && w > rr * 3.f) {
@@ -2231,22 +2246,30 @@ static const NewsItem kNews[] = { // новые сверху
     {"v0.0.2", "Hotfix Java. Скачивалась не та версия для 26.1-26.3.", "Java hotfix. The wrong Java version was downloaded for 26.1-26.3."},
     {"v0.0.1", "Добро пожаловать в ОБТ PTLauncher. Пока контента мало, с обновлениями будем добавлять его.", "Welcome to the PTLauncher open beta. There is little content for now, we will add more with updates."},
 };
-struct GNLine { const char* ru; const char* en; };
-static const GNLine kGameNews[] = { // Minecraft 26.4 Snapshot 9 и 10
-    {"Хотфикс краша. В Snapshot 10 исправили критический вылет игры при прокрутке меню мультиплеера (MC-313265), из-за которого сборку выпустили через три часа после девятого снапшота.",
-     "Crash hotfix. Snapshot 10 fixes a critical crash when scrolling the multiplayer menu (MC-313265), which is why it was released three hours after snapshot 9."},
-    {"Графический API Vulkan по умолчанию. Игра окончательно перешла на рендеринг через Vulkan вместо случайного выбора между ним и OpenGL (старый вариант всё ещё можно вернуть в настройках).",
-     "Vulkan is now the default graphics API. The game now renders through Vulkan instead of randomly choosing between it and OpenGL (the old option can still be restored in the settings)."},
-    {"Ускорение крафта и торговли. Добавлена новая горячая клавиша (по умолчанию R) для быстрого повтора последнего рецепта в книге или сделки у жителя.",
-     "Faster crafting and trading. A new hotkey (R by default) quickly repeats the last recipe in the recipe book or the last trade with a villager."},
-    {"Гибкая настройка тумана. Появился отдельный параметр, позволяющий настраивать отображение тумана (например, оставлять его только на небе, не затрагивая облака).",
-     "Flexible fog settings. A separate option controls how fog is displayed (for example, keeping it only in the sky without affecting clouds)."},
-    {"Улучшения книги рецептов и интерфейса. Вкладки книги теперь показывают названия категорий при наведении, сами рецепты подсвечиваются при фокусе, а управление с клавиатуры и диктор доработаны.",
-     "Recipe book and interface improvements. Book tabs show category names on hover, recipes are highlighted on focus, and keyboard navigation and the narrator were improved."},
-    {"Изменения мобов. Сокращено время случайного ускорения свиньи от удочки с морковью (с 7–49 до 7–35 секунд), а также внесены мелкие правки в поведение фантомов и лавомерок.",
-     "Mob changes. The random speed boost of a pig on a carrot on a stick is shorter (7-35 seconds instead of 7-49), and phantoms and magma cubes received small behavior tweaks."},
-    {"Настраиваемые раздатчики (для датапаков). Добавлен компонент minecraft:dispense_behavior и тип преобразования блоков minecraft:honeycomb (вощение блоков через раздатчик), что позволяет гибко задавать реакции предметов при выбрасывании из раздатчика.",
-     "Customizable dispensers (for data packs). Added the minecraft:dispense_behavior component and the minecraft:honeycomb block conversion type (waxing blocks with a dispenser), allowing flexible item reactions when dispensed."},
+struct GameNewsItem { const char* version; const char* date; const char* ru; const char* en; const char* url; };
+// Официальные заметки Minecraft Java 26.4 начиная с Pre-release 1.
+// Сводки короткие, ссылка ведёт на полный changelog Mojang.
+static const GameNewsItem kGameNews[] = {
+    {"26.4 Release Candidate 2", "07.12.2026",
+     "Небольшой финальный хотфикс: исправлено ускоренное ломание блоков при коротком отпускании и повторном нажатии левой кнопки мыши (MC-313023).",
+     "Small final hotfix: fixed players breaking blocks faster than intended by briefly releasing and pressing the left mouse button again (MC-313023).",
+     "https://feedback.minecraft.net/hc/en-us/articles/50972710029069-Minecraft-Java-Edition-26-4-Release-Candidate-2"},
+    {"26.4 Release Candidate 1", "03.12.2026",
+     "Кандидат релиза Deep Freeze. Обновлена версия датапака до 129.0; исправлены звук разрушения соломенной кровати и зависание сервера при слишком мощных снарядах раздатчика.",
+     "Deep Freeze release candidate. Data pack version updated to 129.0; fixed the straw bed breaking sound and a server hang caused by dispensers firing projectiles with excessive power.",
+     "https://feedback.minecraft.net/hc/en-us/articles/50880648202509-Minecraft-Java-Edition-26-4-Release-Candidate-1"},
+    {"26.4 Pre-release 3", "01.12.2026",
+     "Пакет исправлений мобов, датапаков и интерфейса: среди прочего исправлены выпадение содержимого вагонеток и лодок, поведение раздатчиков и ряд проблем диктора.",
+     "A batch of mob, data pack and UI fixes: among other things, fixed minecart and boat contents dropping, dispenser behavior and several narrator issues.",
+     "https://feedback.minecraft.net/hc/en-us/articles/50819767817869-Minecraft-Java-Edition-26-4-Pre-release-3"},
+    {"26.4 Pre-release 2", "27.11.2026",
+     "Добавлен тег датапака #wall_side_shape_override и версия датапака 128.2. Исправлены проблемы анимаций ударов, раздатчиков, звуков и несколько вылетов.",
+     "Added the #wall_side_shape_override data pack tag and data pack version 128.2. Fixed attack animation issues, dispenser behavior, sound bugs and several crashes.",
+     "https://feedback.minecraft.net/hc/en-us/articles/50724936903053-Minecraft-Java-Edition-26-4-Pre-release-2"},
+    {"26.4 Pre-release 1", "24.11.2026",
+     "Первый pre-release обновления Deep Freeze: улучшена работа Realms и запросов в друзья, исправлены игровые cooldown предметов и звуки льда. Версия датапака — 128.1.",
+     "First Deep Freeze pre-release: improved Realms transfers and friend requests, fixed item-use cooldowns and ice sounds. Data pack version is 128.1.",
+     "https://feedback.minecraft.net/hc/en-us/articles/50642841188365-Minecraft-Java-Edition-26-4-Pre-release-1"},
 };
 static void NewsCard(const char* head, const std::vector<std::string>& lines, bool bullets) {
     float em = ImGui::GetFontSize(); ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2662,8 +2685,17 @@ static void ScrNews() {
     ImGui::SameLine();
     if (FancyBtn(T("Новости игры", "Game news"), ImVec2(sw, shh), gNewsTab == 1 ? gAccent : gSoft)) gNewsTab = 1;
     ImGui::BeginChild("newsl", ImVec2(0, 0), 0, ImGuiWindowFlags_NoBackground);
-    if (gNewsTab == 0) { for (auto& n : kNews) NewsCard(n.ver, {T(n.ru, n.en)}, false); }
-    else { std::vector<std::string> ls; for (auto& g : kGameNews) ls.push_back(T(g.ru, g.en)); NewsCard(T("Minecraft 26.4 Snapshot 9 и 10", "Minecraft 26.4 Snapshots 9 and 10"), ls, true); }
+    if (gNewsTab == 0) {
+        for (auto& n : kNews) NewsCard(n.ver, {T(n.ru, n.en)}, false);
+    } else {
+        for (const auto& g : kGameNews) {
+            std::string head = std::string("Minecraft Java ") + g.version + "  ·  " + g.date;
+            NewsCard(head.c_str(), {T(g.ru, g.en)}, false);
+            float linkW = std::min(ImGui::GetContentRegionAvail().x, em * 13.5f);
+            if (FancyBtn(T("Официальные заметки ↗", "Official changelog ↗"), ImVec2(linkW, em * 1.75f), gSoft)) OpenUrl(g.url);
+            ImGui::Dummy(ImVec2(0, em * .35f));
+        }
+    }
     ImGui::EndChild();
 }
 
