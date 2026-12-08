@@ -1044,11 +1044,12 @@ struct Config {
     std::string optiBuild; // выбранная сборка OptiFine ("HD_U_I6"), пусто = автоматически лучшая
     std::string buildId;   // папка выбранной сборки в instances/ (loader/version/optiBuild — копия её настроек)
     std::string gameDir;   // пусто = стандартная
-    std::string lastNick, skinPath, capePath; // ник последнего запуска (для приветствия), свои файлы скина и плаща
-    bool snapshots = false, showBeta = false, showAlpha = false, slideshow = true, skinSlim = false, showCape = true;
+    std::string lastNick, skinPath, capePath; // ник последнего запуска и файл скина (capePath оставлен для совместимости со старым config)
+    bool snapshots = false, showBeta = false, showAlpha = false, slideshow = true, skinSlim = false, showCape = false;
     int ramMB = 4096, sel = -1, onLaunch = 0; // onLaunch: 0 оставить, 1 свернуть, 2 закрыть
     int lang = 0, theme = 0, gpu = 0;         // язык (0 ru, 1 en), тема оформления (0..4), видеокарта
     int style = 1, home = 1;                  // стиль: 0 Классический, 1 Жидкое стекло; главный экран: 0 Библиотека, 1 Игровой
+    float glassOpacity = 0.30f, glassShine = 0.46f, glassBlur = 0.55f; int defaultSkin = 0; // 0 Steve, 1 Alex
     bool charScene = true; std::string charBg; // сцена за персонажем и своя картинка вместо неё
     bool rounded = true, modsOn = true, logsOn = true;
     long long playSec = 0; int launches = 0;  // общая статистика
@@ -1060,8 +1061,8 @@ static std::atomic<long long> gStatSec{0}; static std::atomic<int> gStatLaunch{0
 static void SaveConfig() {
     json j; j["loader"] = cfg.loader; j["version"] = cfg.version; j["java"] = cfg.javaPath; j["bg"] = cfg.bg; j["shots"] = cfg.shotsDir;
     j["snap"] = cfg.snapshots; j["slide"] = cfg.slideshow; j["ram"] = cfg.ramMB; j["sel"] = cfg.sel; j["msid"] = MsId(); j["gamedir"] = cfg.gameDir; j["beta"] = cfg.showBeta; j["alpha"] = cfg.showAlpha; j["onlaunch"] = cfg.onLaunch;
-    j["style"] = cfg.style; j["home"] = cfg.home; j["scene"] = cfg.charScene; j["charbg"] = cfg.charBg; j["lang"] = cfg.lang; j["theme"] = cfg.theme; j["gpu"] = cfg.gpu; j["round"] = cfg.rounded; j["mods"] = cfg.modsOn; j["logs"] = cfg.logsOn; j["jvm"] = cfg.jvmArgs; j["ofbuild"] = cfg.optiBuild;
-    j["build"] = cfg.buildId; j["lastnick"] = cfg.lastNick; j["skin"] = cfg.skinPath; j["cape"] = cfg.capePath; j["slim"] = cfg.skinSlim; j["showcape"] = cfg.showCape; j["playsec"] = cfg.playSec; j["launches"] = cfg.launches;
+    j["style"] = cfg.style; j["home"] = cfg.home; j["glassOpacity"] = cfg.glassOpacity; j["glassShine"] = cfg.glassShine; j["glassBlur"] = cfg.glassBlur; j["defaultSkin"] = cfg.defaultSkin; j["scene"] = cfg.charScene; j["charbg"] = cfg.charBg; j["lang"] = cfg.lang; j["theme"] = cfg.theme; j["gpu"] = cfg.gpu; j["round"] = cfg.rounded; j["mods"] = cfg.modsOn; j["logs"] = cfg.logsOn; j["jvm"] = cfg.jvmArgs; j["ofbuild"] = cfg.optiBuild;
+    j["build"] = cfg.buildId; j["lastnick"] = cfg.lastNick; j["skin"] = cfg.skinPath; j["slim"] = cfg.skinSlim; j["playsec"] = cfg.playSec; j["launches"] = cfg.launches;
     for (auto& a : cfg.accs) j["accs"].push_back({{"type", a.type}, {"name", a.name}, {"uuid", a.uuid}, {"token", a.token}, {"refresh", a.refresh}});
     WriteAll(gCfgDir / "config.json", j.dump(2));
 }
@@ -1072,14 +1073,14 @@ static void LoadConfig() {
         cfg.snapshots = j.value("snap", false); cfg.slideshow = j.value("slide", true); cfg.ramMB = j.value("ram", 4096); cfg.sel = j.value("sel", -1);
         { std::string id = j.value("msid", ""); if (!id.empty()) SetMsId(id); }
         cfg.gameDir = j.value("gamedir", ""); cfg.showBeta = j.value("beta", false); cfg.showAlpha = j.value("alpha", false); cfg.onLaunch = j.value("onlaunch", 0);
-        cfg.style = j.value("style", 1); cfg.home = j.value("home", 1); cfg.charScene = j.value("scene", true); cfg.charBg = j.value("charbg", ""); cfg.lang = j.value("lang", 0); cfg.gpu = j.value("gpu", 0); cfg.rounded = j.value("round", true);
+        cfg.style = j.value("style", 1); cfg.home = j.value("home", 1); cfg.glassOpacity = j.value("glassOpacity", .30f); cfg.glassShine = j.value("glassShine", .46f); cfg.glassBlur = j.value("glassBlur", .55f); cfg.defaultSkin = j.value("defaultSkin", 0); cfg.charScene = j.value("scene", true); cfg.charBg = j.value("charbg", ""); cfg.lang = j.value("lang", 0); cfg.gpu = j.value("gpu", 0); cfg.rounded = j.value("round", true);
         cfg.theme = j.contains("theme") ? j.value("theme", 0) : (j.value("light", false) ? 2 : 0); // старая светлая тема -> «Светлая»
         cfg.modsOn = j.value("mods", true); cfg.logsOn = j.value("logs", true); cfg.jvmArgs = j.value("jvm", ""); cfg.optiBuild = j.value("ofbuild", "");
-        cfg.buildId = j.value("build", ""); cfg.lastNick = j.value("lastnick", ""); cfg.skinPath = j.value("skin", ""); cfg.capePath = j.value("cape", "");
+        cfg.buildId = j.value("build", ""); cfg.lastNick = j.value("lastnick", ""); cfg.skinPath = j.value("skin", ""); cfg.capePath.clear();
         cfg.skinSlim = j.value("slim", false); cfg.showCape = j.value("showcape", true); cfg.playSec = j.value("playsec", 0LL); cfg.launches = j.value("launches", 0);
         if (j.contains("accs")) for (auto& a : j["accs"]) cfg.accs.push_back({a.value("type", 0), a.value("name", ""), a.value("uuid", ""), a.value("token", ""), a.value("refresh", "")});
     } catch (...) {}
-    cfg.theme = std::clamp(cfg.theme, 0, 4); cfg.style = std::clamp(cfg.style, 0, 1); cfg.home = std::clamp(cfg.home, 0, 1); cfg.rounded = true; // скругления теперь всегда включены
+    cfg.theme = std::clamp(cfg.theme, 0, 4); cfg.style = std::clamp(cfg.style, 0, 1); cfg.glassOpacity = std::clamp(cfg.glassOpacity, .08f, .70f); cfg.glassShine = std::clamp(cfg.glassShine, .05f, .90f); cfg.glassBlur = std::clamp(cfg.glassBlur, 0.f, 1.f); cfg.defaultSkin = std::clamp(cfg.defaultSkin, 0, 1); cfg.home = std::clamp(cfg.home, 0, 1); cfg.rounded = true; // скругления теперь всегда включены
 }
 
 // ============================ Экземпляры ============================
@@ -1537,17 +1538,17 @@ static void Surface(ImDrawList* dl, ImVec2 a, ImVec2 b, float rr, int lvl = 1, f
         auto uv = [&](ImVec2 p) { return ImVec2(gBgUV0.x + p.x / gBgSz.x * (gBgUV1.x - gBgUV0.x), gBgUV0.y + p.y / gBgSz.y * (gBgUV1.y - gBgUV0.y)); };
         ImVec2 u0 = uv(a), u1 = uv(b);
         if (gBlur[1].v && gFade < 1.f) dl->AddImageRounded((ImTextureID)(intptr_t)gBlur[1].v, a, b, u0, u1, IM_COL32_WHITE, rr);
-        dl->AddImageRounded((ImTextureID)(intptr_t)gBlur[0].v, a, b, u0, u1, IM_COL32(255, 255, 255, (int)(255 * gFade)), rr);
-        dl->AddRectFilled(a, b, U32(ImVec4(Th().bg2.x, Th().bg2.y, Th().bg2.z, lt ? .16f : .30f)), rr); // оттенок темы, как у фона
+        dl->AddImageRounded((ImTextureID)(intptr_t)gBlur[0].v, a, b, u0, u1, IM_COL32(255, 255, 255, (int)(255 * gFade * cfg.glassBlur)), rr);
+        dl->AddRectFilled(a, b, U32(ImVec4(Th().bg2.x, Th().bg2.y, Th().bg2.z, lt ? .16f : cfg.glassOpacity)), rr); // оттенок темы, как у фона
     }
     if (tint) dl->AddRectFilled(a, b, U32(*tint), rr);
     if (gl) {
-        dl->AddRectFilled(a, b, lt ? WA(.34f + .14f * hot) : WA(.055f + .055f * hot), rr);                                                       // стеклянная заливка
-        dl->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + h * .5f), lt ? WA(.26f) : WA(.075f), rr, ImDrawFlags_RoundCornersTop);   // верхний блик
-        dl->AddRectFilled(ImVec2(a.x + 1, b.y - h * .22f), ImVec2(b.x - 1, b.y - 1), lt ? WA(.14f) : WA(.035f), rr, ImDrawFlags_RoundCornersBottom); // свет снизу (преломление)
+        dl->AddRectFilled(a, b, lt ? WA(.34f + .14f * hot) : WA(cfg.glassOpacity + .055f * hot), rr);                                                       // стеклянная заливка
+        dl->AddRectFilled(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, a.y + h * .5f), lt ? WA(.26f) : WA(cfg.glassShine * .16f), rr, ImDrawFlags_RoundCornersTop);   // верхний блик
+        dl->AddRectFilled(ImVec2(a.x + 1, b.y - h * .22f), ImVec2(b.x - 1, b.y - 1), lt ? WA(.14f) : WA(cfg.glassShine * .075f), rr, ImDrawFlags_RoundCornersBottom); // свет снизу (преломление)
         dl->AddRect(ImVec2(a.x + 2, a.y + 2), ImVec2(b.x - 2, b.y - 2), lt ? WA(.35f) : WA(.05f), std::max(0.f, rr - 2.f), 0, 1.f);               // внутренняя кромка
         dl->AddRect(a, b, lt ? BA(.08f) : WA(.10f), rr, 0, 1.2f);                                                                                // общая кромка
-        dl->PushClipRect(a, ImVec2(b.x, a.y + h * .45f), true); dl->AddRect(a, b, lt ? WA(.95f) : WA(.46f), rr, 0, 1.5f); dl->PopClipRect();      // яркая верхняя кромка
+        dl->PushClipRect(a, ImVec2(b.x, a.y + h * .45f), true); dl->AddRect(a, b, lt ? WA(.95f) : WA(cfg.glassShine), rr, 0, 1.5f); dl->PopClipRect();      // яркая верхняя кромка
         dl->PushClipRect(ImVec2(a.x, b.y - h * .30f), b, true); dl->AddRect(a, b, lt ? BA(.12f) : WA(.17f), rr, 0, 1.2f); dl->PopClipRect();      // мягкая нижняя
         if (rr > 3.f && w > rr * 3.f) dl->AddLine(ImVec2(a.x + rr * .9f, a.y + 1.5f), ImVec2(b.x - rr * .9f, a.y + 1.5f), lt ? WA(.95f) : WA(.45f), 1.4f);
     } else {
@@ -1792,51 +1793,30 @@ static bool SkinIsSlim(const SkinPx& s) { // у тонких (Alex) скинов
     if (s.w < 64 || s.h < 64) return false; int k = s.w / 64;
     const unsigned char* p = &s.px[((size_t)(20 * k) * s.w + 55 * k) * 4]; return p[3] == 0;
 }
-static SkinPx SkinDefault() { // офлайн-скин по умолчанию: «призрак» в винной толстовке с капюшоном
+static SkinPx SkinDefault(bool alex = false) { // стандартный Minecraft skin: Steve или Alex
     SkinPx s; s.w = s.h = 64; s.px.assign(64 * 64 * 4, 0);
-    struct C { int r, g, b; };
-    const C SK{240, 200, 176}, SKD{214, 168, 146}, HR{44, 30, 58}, HRL{78, 54, 102}, HD{86, 30, 56}, HDL{122, 46, 78}, HDD{58, 18, 38}, PK{222, 106, 134}, WH{238, 238, 244},
-            PN{34, 36, 58}, PNL{50, 54, 84}, PND{24, 26, 44}, BL{236, 150, 160}, MO{170, 92, 104};
-    auto F = [&](int x, int y, int w, int h, const C& c) { SkinFill(s, x, y, w, h, c.r, c.g, c.b); };
-    auto Box = [&](int ox, int oy, int w, int h, int d, const C& c) { // все 6 граней параллелепипеда по раскладке скина
-        F(ox + d, oy, w, d, c); F(ox + d + w, oy, w, d, c); F(ox, oy + d, d, h, c); F(ox + d, oy + d, w, h, c); F(ox + d + w, oy + d, d, h, c); F(ox + 2 * d + w, oy + d, w, h, c);
+    struct C { int r,g,b; };
+    const C skin{198,145,112}, skinSide{170,116,88}, hair{alex ? 177 : 65, alex ? 105 : 43, alex ? 45 : 27}, hairLight{alex ? 205 : 91, alex ? 132 : 61, alex ? 57 : 37};
+    const C shirt{alex ? 91 : 45, alex ? 156 : 91, alex ? 65 : 158}, shirtDark{alex ? 63 : 31, alex ? 119 : 65, alex ? 47 : 111};
+    const C pants{48,63,112}, pantsDark{35,45,82}, shoe{55,42,35}, white{235,235,235}, eye{70,125,190}, mouth{115,65,48};
+    auto F=[&](int x,int y,int w,int h,const C& c){ SkinFill(s,x,y,w,h,c.r,c.g,c.b); };
+    auto Box=[&](int ox,int oy,int w,int h,int d,const C& c){
+        F(ox+d,oy,w,d,c); F(ox+d+w,oy,w,d,c); F(ox,oy+d,d,h,c);
+        F(ox+d,oy+d,w,h,c); F(ox+d+w,oy+d,d,h,c); F(ox+2*d+w,oy+d,w,h,c);
     };
-    // голова
-    Box(0, 0, 8, 8, 8, SK); F(16, 0, 8, 8, SKD); F(8, 0, 8, 8, HR); F(24, 8, 8, 8, HR);
-    F(10, 1, 3, 1, HRL); F(9, 3, 2, 1, HRL); F(25, 10, 3, 1, HRL); F(27, 13, 2, 1, HRL);
-    F(8, 8, 8, 2, HR); F(8, 10, 1, 2, HR); F(15, 10, 1, 2, HR); F(11, 10, 2, 1, HR); F(9, 9, 2, 1, HRL);
-    F(0, 8, 8, 2, HR); F(0, 10, 4, 6, HR); F(16, 8, 8, 2, HR); F(20, 10, 4, 6, HR);
-    F(9, 11, 2, 1, HR); F(13, 11, 2, 1, HR);                                   // брови
-    F(9, 12, 1, 1, WH); F(10, 12, 1, 1, PK); F(13, 12, 1, 1, PK); F(14, 12, 1, 1, WH); // глаза
-    F(9, 13, 1, 1, BL); F(14, 13, 1, 1, BL); F(11, 14, 2, 1, MO);                // румянец и улыбка
-    F(56, 11, 8, 5, HD); F(56, 11, 8, 1, HDL); F(32, 11, 3, 5, HD); F(53, 11, 3, 5, HD); // капюшон сзади (второй слой головы)
-    // тело
-    Box(16, 16, 8, 12, 4, HD); F(20, 20, 1, 12, HDD); F(27, 20, 1, 12, HDD);
-    F(22, 20, 4, 1, SK); F(23, 21, 2, 1, SK);                                    // вырез горловины
-    F(22, 22, 1, 3, WH); F(25, 22, 1, 3, WH); F(22, 25, 1, 1, PK); F(25, 25, 1, 1, PK); // шнурки
-    F(21, 27, 6, 3, HDD); F(21, 27, 6, 1, HDL);                                  // карман-кенгуру
-    F(20, 31, 8, 1, HDL); F(16, 31, 4, 1, HDL); F(28, 31, 4, 1, HDL); F(32, 31, 8, 1, HDL); // нижняя резинка
-    { const char* G[7] = {".XXXX.", "XXXXXX", "XOXXOX", "XXXXXX", "XXXXXX", "XXXXXX", "X.XX.X"}; // призрак на спине
-      for (int r = 0; r < 7; r++) for (int c = 0; c < 6; c++) { char ch = G[r][c]; if (ch == 'X') F(34 + c, 22 + r, 1, 1, WH); else if (ch == 'O') F(34 + c, 22 + r, 1, 1, PK); } }
-    // руки: рукав, манжета, кисть
-    for (int k = 0; k < 2; k++) {
-        int ox = k == 0 ? 40 : 32, oy = k == 0 ? 16 : 48, fy = oy + 4;
-        Box(ox, oy, 4, 12, 4, HD); F(ox + 8, oy, 4, 4, SK);
-        F(ox + 8, fy, 4, 9, HDD); F(ox, fy + 9, 16, 1, HDL); F(ox, fy + 10, 16, 2, SK);
-    }
-    // ноги: джинсы и кроссовки
-    for (int k = 0; k < 2; k++) {
-        int ox = k == 0 ? 0 : 16, oy = k == 0 ? 16 : 48, fy = oy + 4;
-        Box(ox, oy, 4, 12, 4, PN); F(ox + 8, oy, 4, 4, PK);
-        F(ox + 5, fy + 1, 1, 6, PNL); F(ox + 8, fy, 4, 9, PND);
-        F(ox, fy + 9, 16, 2, WH); F(ox, fy + 11, 16, 1, PK);
-    }
+    Box(0,0,8,8,8,skin); F(8,8,8,8,skin); F(16,8,8,8,skinSide);
+    F(8,0,8,8,hair); F(16,0,8,8,hairLight); F(0,8,8,8,hair); F(24,8,8,8,hair);
+    F(8,8,8,2,hair); F(8,10,1,2,hair); F(15,10,1,2,hair);
+    F(10,11,1,1,white); F(13,11,1,1,white); F(10,12,1,1,eye); F(13,12,1,1,eye); F(11,14,2,1,mouth);
+    Box(16,16,8,12,4,shirt); F(20,20,1,12,shirtDark); F(27,20,1,12,shirtDark);
+    Box(40,16,4,12,4,shirt); Box(32,48,4,12,4,shirt);
+    F(48,20,4,12,skin); F(40,20,4,12,skin); F(48,52,4,12,skin); F(32,52,4,12,skin);
+    Box(0,16,4,12,4,pants); Box(16,48,4,12,4,pants);
+    F(4,20,4,12,pantsDark); F(20,52,4,12,pantsDark);
+    F(0,28,4,4,shoe); F(16,60,4,4,shoe);
+    if (alex) for (int y=20;y<32;y++) SkinFill(s,55,y,1,1,0,0,0,0);
     return s;
 }
-
-struct SV3 { float x, y, z; };
-struct SFace { float x[4], y[4], u[4], v[4], z, shade; int tex; }; // tex: 0 скин, 1 плащ
-struct SkinPose { float yaw = 0, pitch = 0, headYaw = 0, headPitch = 0, wave = 0, capeTilt = 0.12f, armSwing = 0; bool slim = false, cape = false; };
 static SV3 sRotX(SV3 p, float a) { float c = cosf(a), s = sinf(a); return {p.x, p.y * c - p.z * s, p.y * s + p.z * c}; }
 static SV3 sRotY(SV3 p, float a) { float c = cosf(a), s = sinf(a); return {p.x * c + p.z * s, p.y, -p.x * s + p.z * c}; }
 static SV3 sRotZ(SV3 p, float a) { float c = cosf(a), s = sinf(a); return {p.x * c - p.y * s, p.x * s + p.y * c, p.z}; }
@@ -1912,13 +1892,11 @@ static bool LoadSkinFile(const std::string& path, SkinPx& o) { return DecodeImg(
 static void SkinLoadThread(int accType, std::string name, std::string token, std::string refresh, std::string uuid, std::string skinPath, std::string capePath) {
     SkinRes r; std::string msg;
     try {
-        bool needSkin = true, needCape = true;
+        bool needSkin = true;
         if (!skinPath.empty() && LoadSkinFile(skinPath, r.skin)) { r.hasSkin = true; r.local = true; needSkin = false; }
-        if (!capePath.empty() && LoadSkinFile(capePath, r.cape)) { r.hasCape = true; needCape = false; }
-        if (accType == 1 && !name.empty() && (needSkin || needCape)) { // Ely.by
-            if (needSkin) { Resp s = Http("https://skinsystem.ely.by/skins/" + UrlEnc(name) + ".png"); if (s.status == 200 && DecodeImg(s.body, r.skin)) r.hasSkin = true; }
-            if (needCape) { Resp s = Http("https://skinsystem.ely.by/cloaks/" + UrlEnc(name) + ".png"); if (s.status == 200 && DecodeImg(s.body, r.cape)) r.hasCape = true; }
-        } else if (accType == 2 && !token.empty() && (needSkin || needCape)) { // Microsoft: профиль Minecraft
+        if (accType == 1 && !name.empty() && needSkin) { // Ely.by
+            Resp s = Http("https://skinsystem.ely.by/skins/" + UrlEnc(name) + ".png"); if (s.status == 200 && DecodeImg(s.body, r.skin)) r.hasSkin = true;
+        } else if (accType == 2 && !token.empty() && needSkin) { // Microsoft: профиль Minecraft
             Resp pr = Http("https://api.minecraftservices.com/minecraft/profile", "GET", "", "Authorization: Bearer " + token + "\r\n");
             if (pr.status == 401 && !refresh.empty()) {
                 Account a; a.type = 2; a.name = name; a.uuid = uuid; a.token = token; a.refresh = refresh;
@@ -1931,15 +1909,10 @@ static void SkinLoadThread(int accType, std::string name, std::string token, std
                     if (JStr(s, "state") != "ACTIVE") continue;
                     Resp img = Http(JStr(s, "url")); if (img.status == 200 && DecodeImg(img.body, r.skin)) { r.hasSkin = true; r.slim = JStr(s, "variant") == "SLIM"; } break;
                 }
-                if (needCape && j.contains("capes") && j["capes"].is_array()) for (auto& s : j["capes"]) {
-                    if (JStr(s, "state") != "ACTIVE") continue;
-                    Resp img = Http(JStr(s, "url")); if (img.status == 200 && DecodeImg(img.body, r.cape)) r.hasCape = true; break;
-                }
             } else msg = T("Не удалось получить скин с аккаунта Microsoft", "Could not get the skin from the Microsoft account");
         }
     } catch (std::exception& e) { msg = e.what(); }
     if (r.hasSkin) { SkinFixLegacy(r.skin); if (!r.local && accType != 2) r.slim = SkinIsSlim(r.skin); }
-    if (r.hasCape) CapeTo64(r.cape);
     { std::lock_guard<std::mutex> l(gSkinMu); gSkinRes = std::move(r); gSkinReady = true; if (!msg.empty()) gSkinMsg = msg; }
     gSkinLoading = false;
 }
@@ -1956,7 +1929,7 @@ static void SkinTick() { // каждый кадр (UI-поток): запуст�
         gSkinKey = key; gSkinReload = false; gSkinLoading = true;
         std::thread(SkinLoadThread, a ? a->type : -1, a ? a->name : std::string(), a ? a->token : std::string(), a ? a->refresh : std::string(), a ? a->uuid : std::string(), cfg.skinPath, cfg.capePath).detach();
     }
-    if (!gDefTex.v) { SkinPx d = SkinDefault(); gDefTex = MakeTexUp(d); }
+    if (!gDefTex.v) { SkinPx d = SkinDefault(cfg.defaultSkin == 1); gDefTex = MakeTexUp(d); }
     std::lock_guard<std::mutex> l(gSkinMu);
     if (!gSkinReady) return; gSkinReady = false;
     if (gSkinTex.v) { gSkinTex.v->Release(); gSkinTex = Tex(); } if (gCapeTex.v) { gCapeTex.v->Release(); gCapeTex = Tex(); }
@@ -1989,7 +1962,7 @@ static float gLookHY = 0, gLookHP = 0, gLookBY = 0;
 static void DrawSkinModel(ImDrawList* dl, ImVec2 c, float sc, bool follow, float userYaw) {
     ImGuiIO& io = ImGui::GetIO(); float dt = std::min(io.DeltaTime, 0.05f);
     if (gWaveT >= 0.f) { gWaveT += dt; if (gWaveT > 2.8f) { gWaveT = -1.f; gFollowOn = true; } }
-    SkinPose P; P.slim = gSkinLocal ? cfg.skinSlim : gSkinSlim; P.cape = cfg.showCape && gHasCape && gCapeTex.v;
+    SkinPose P; P.slim = gSkinTex.v ? (gSkinLocal ? cfg.skinSlim : gSkinSlim) : (cfg.defaultSkin == 1); P.cape = false; // плащи временно отключены
     float tHY = 0, tHP = 0, tBY = 0;
     if (follow && !gFollowOn) tHY = 0.30f; // до конца приветствия: голова повёрнута на зрителя
     if (follow && gFollowOn && ImGui::IsMousePosValid()) {
@@ -2562,19 +2535,24 @@ static void ScrSkins() {
     if (!cfg.skinPath.empty()) ImGui::TextWrapped("%s %s", T("Свой файл:", "Own file:"), PS(P(cfg.skinPath).filename()).c_str());
     else if (a && a->type != 0) ImGui::TextUnformatted(T("Скин аккаунта", "Account skin"));
     else ImGui::TextUnformatted(T("Стандартный скин", "Default skin"));
+    if (cfg.skinPath.empty() && (!a || a->type == 0)) {
+        const char* stdSkins[] = {"Steve", "Alex"};
+        if (ComboI(T("Стандартный персонаж", "Default character"), cfg.defaultSkin, stdSkins, 2)) {
+            if (gDefTex.v) { gDefTex.v->Release(); gDefTex = Tex(); }
+            SaveConfig();
+        }
+    }
     float bw = std::min(em * 22.f, ImGui::GetContentRegionAvail().x), bhh = em * 2.1f;
     ImGui::Dummy(ImVec2(0, em * .2f));
     if (FancyBtn(T("Выбрать скин (PNG)...", "Choose skin (PNG)..."), ImVec2(bw, bhh), gSoft)) {
         std::string f = PickImage(gHwnd);
         if (!f.empty()) { cfg.skinPath = f; SkinPx t; if (LoadSkinFile(f, t)) { SkinFixLegacy(t); cfg.skinSlim = SkinIsSlim(t); } SaveConfig(); }
     }
-    if (FancyBtn(T("Выбрать плащ (PNG)...", "Choose cape (PNG)..."), ImVec2(bw, bhh), gSoft)) { std::string f = PickImage(gHwnd); if (!f.empty()) { cfg.capePath = f; SaveConfig(); } }
-    if (FancyBtn(T("Сбросить скин и плащ", "Reset skin and cape"), ImVec2(bw, bhh), gSoft, !cfg.skinPath.empty() || !cfg.capePath.empty())) { cfg.skinPath.clear(); cfg.capePath.clear(); SaveConfig(); }
+    if (FancyBtn(T("Сбросить скин", "Reset skin"), ImVec2(bw, bhh), gSoft, !cfg.skinPath.empty())) { cfg.skinPath.clear(); SaveConfig(); }
     TD(T("Модель рук", "Arm model"));
     { int m = cfg.skinSlim ? 1 : 0, m0 = m; ImGui::BeginDisabled(cfg.skinPath.empty());
       ImGui::RadioButton(T("Классическая", "Classic"), &m, 0); ImGui::SameLine(); ImGui::RadioButton(T("Тонкая (Alex)", "Slim (Alex)"), &m, 1);
       ImGui::EndDisabled(); if (m != m0) { cfg.skinSlim = m == 1; SaveConfig(); } }
-    if (ImGui::Checkbox(T("Показывать плащ", "Show cape"), &cfg.showCape)) SaveConfig();
     if (FancyBtn(T("Помахать", "Wave"), ImVec2(bw, bhh), gSoft)) StartWave();
     if (FancyBtn(T("Обновить с аккаунта", "Refresh from account"), ImVec2(bw, bhh), gSoft, !gSkinLoading)) gSkinReload = true;
     if (a && a->type == 2 && !cfg.skinPath.empty()) {
@@ -3329,6 +3307,13 @@ static void ScrSettings() {
             };
             if (OptionCard(i == 0 ? "st0" : "st1", cw2, pvh, cfg.style == i, i == 0 ? T("Классический", "Classic") : T("Жидкое стекло", "Liquid glass"),
                            i == 0 ? T("Тёмный винный стиль, как раньше.", "Dark wine style, as before.") : T("Прозрачное стекло с бликами, как в iOS.", "Translucent glass with highlights, like iOS."), pv)) { cfg.style = i; SaveConfig(); }
+        }
+        if (cfg.style == 1) {
+            TD(T("НАСТРОЙКА ЖИДКОГО СТЕКЛА", "LIQUID GLASS TUNING"));
+            if (ImGui::SliderFloat(T("Плотность стекла", "Glass opacity"), &cfg.glassOpacity, .08f, .70f, "%.2f")) SaveConfig();
+            if (ImGui::SliderFloat(T("Яркость бликов", "Highlight intensity"), &cfg.glassShine, .05f, .90f, "%.2f")) SaveConfig();
+            if (ImGui::SliderFloat(T("Сила размытия", "Blur intensity"), &cfg.glassBlur, 0.f, 1.f, "%.2f")) SaveConfig();
+            ImGui::TextDisabled(T("Изменения применяются сразу и сохраняются автоматически.", "Changes apply immediately and are saved automatically."));
         }
         ImGui::Dummy(ImVec2(0, em * .2f));
         TD(T("ГЛАВНЫЙ ЭКРАН", "HOME SCREEN"));
