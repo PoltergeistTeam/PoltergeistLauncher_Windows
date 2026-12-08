@@ -6,6 +6,7 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "steve_skin_data.h"
 #include <winhttp.h>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -1080,7 +1081,7 @@ static void LoadConfig() {
         cfg.skinSlim = j.value("slim", false); cfg.showCape = j.value("showcape", true); cfg.playSec = j.value("playsec", 0LL); cfg.launches = j.value("launches", 0);
         if (j.contains("accs")) for (auto& a : j["accs"]) cfg.accs.push_back({a.value("type", 0), a.value("name", ""), a.value("uuid", ""), a.value("token", ""), a.value("refresh", "")});
     } catch (...) {}
-    cfg.theme = std::clamp(cfg.theme, 0, 4); cfg.style = std::clamp(cfg.style, 0, 1); cfg.glassOpacity = std::clamp(cfg.glassOpacity, .08f, .70f); cfg.glassShine = std::clamp(cfg.glassShine, .05f, .90f); cfg.glassBlur = std::clamp(cfg.glassBlur, 0.f, 1.f); cfg.defaultSkin = std::clamp(cfg.defaultSkin, 0, 1); cfg.home = std::clamp(cfg.home, 0, 1); cfg.rounded = true; // скругления теперь всегда включены
+    cfg.theme = std::clamp(cfg.theme, 0, 4); cfg.style = std::clamp(cfg.style, 0, 1); cfg.glassOpacity = std::clamp(cfg.glassOpacity, .08f, .70f); cfg.glassShine = std::clamp(cfg.glassShine, .05f, .90f); cfg.glassBlur = std::clamp(cfg.glassBlur, 0.f, 1.f); cfg.defaultSkin = 0; cfg.home = std::clamp(cfg.home, 0, 1); cfg.rounded = true; // скругления теперь всегда включены
 }
 
 // ============================ Экземпляры ============================
@@ -1564,27 +1565,31 @@ static void Surface(ImDrawList* dl, ImVec2 a, ImVec2 b, float rr, int lvl = 1, f
     if (tint) dl->AddRectFilled(a, b, U32(*tint), rr);
 
     if (gl) {
-        // Плотность теперь усиливает тонирование самой темы, а не белый слой.
-        // Поэтому тёмное стекло остаётся тёмным даже при высокой плотности.
-        const float tintAlpha = (lt ? .045f : .035f) + density * (lt ? .105f : .115f);
+        // Density means optical body/thickness, never a white opacity multiplier.
+        const float tintAlpha = (lt ? .025f : .045f) + density * (lt ? .055f : .075f);
         ImVec4 baseTint = Th().bg2;
-        baseTint.w = tintAlpha + .025f * hot;
-        dl->AddRectFilled(a, b, U32(baseTint), rr);
+        baseTint.w = tintAlpha + .012f * hot;
+        const ImU32 tintTop = U32(ImVec4(baseTint.x, baseTint.y, baseTint.z, baseTint.w * 1.12f));
+        const ImU32 tintBottom = U32(ImVec4(baseTint.x * (lt ? .96f : .78f), baseTint.y * (lt ? .97f : .80f), baseTint.z * (lt ? .99f : .84f), baseTint.w * 1.35f));
+        dl->AddRectFilledMultiColor(a, b, tintTop, tintTop, tintBottom, tintBottom);
+        dl->AddRect(a, b, U32(Th().bg2), rr, 0, (1.0f + density * 1.8f) * gS);
 
-        // Нижняя внутренняя тень создаёт ощущение толщины/скруглённого объёма.
-        dl->AddRectFilled(ImVec2(a.x + 1.f, b.y - h * .22f),
+        // Inner lower absorption: gives the panel a rounded optical body.
+        dl->AddRectFilled(ImVec2(a.x + 1.f, b.y - h * .24f),
                           ImVec2(b.x - 1.f, b.y - 1.f),
-                          BA(lt ? .025f : .075f), rr, ImDrawFlags_RoundCornersBottom);
+                          BA((lt ? .018f : .045f) + density * .025f), rr, ImDrawFlags_RoundCornersBottom);
 
-        // Широкое, очень слабое отражение сверху — без белой полупрозрачной половины.
-        const float topA = (lt ? .075f : .035f) + shine * (lt ? .13f : .105f);
-        dl->AddRectFilled(ImVec2(a.x + 1.f, a.y + 1.f),
-                          ImVec2(b.x - 1.f, a.y + h * .20f),
-                          WA(topA), rr, ImDrawFlags_RoundCornersTop);
-        dl->AddRectFilled(ImVec2(a.x + rr * .65f, a.y + 2.f),
-                          ImVec2(b.x - rr * .65f, a.y + std::max(3.f, h * .045f)),
-                          WA((lt ? .12f : .075f) + shine * .16f),
-                          std::max(1.f, rr * .45f));
+        // Narrow, soft top reflection; avoids the old white-wash band.
+        const float topA = (lt ? .035f : .025f) + shine * (lt ? .095f : .075f);
+        dl->AddRectFilledMultiColor(ImVec2(a.x + 1.f, a.y + 1.f),
+                                    ImVec2(b.x - 1.f, a.y + h * .16f),
+                                    WA(topA), WA(topA * .42f), WA(0.f), WA(0.f));
+
+        // Side rim reflections create the rounded, lens-like edge of a glass sheet.
+        const float rimA = .035f + shine * .10f + density * .035f;
+        dl->AddLine(ImVec2(a.x + 1.5f * gS, a.y + rr), ImVec2(a.x + 1.5f * gS, b.y - rr), WA(rimA), 1.0f * gS);
+        dl->AddLine(ImVec2(b.x - 1.5f * gS, a.y + rr), ImVec2(b.x - 1.5f * gS, b.y - rr), WA(rimA * .58f), 1.0f * gS);
+        dl->AddLine(ImVec2(a.x + rr, b.y - 2.5f * gS), ImVec2(b.x - rr, b.y - 2.5f * gS), BA(.045f + density * .035f), 1.0f * gS);
 
         // Многослойная кромка: внешний контур, внутренняя светлая грань и нижний bevel.
         dl->AddRect(a, b, BA(lt ? .045f : .16f), rr, 0, 1.6f * gS);
@@ -1854,28 +1859,9 @@ static bool SkinIsSlim(const SkinPx& s) { // у тонких (Alex) скинов
     if (s.w < 64 || s.h < 64) return false; int k = s.w / 64;
     const unsigned char* p = &s.px[((size_t)(20 * k) * s.w + 55 * k) * 4]; return p[3] == 0;
 }
-static SkinPx SkinDefault(bool alex = false) { // стандартный Minecraft skin: Steve или Alex
-    SkinPx s; s.w = s.h = 64; s.px.assign(64 * 64 * 4, 0);
-    struct C { int r,g,b; };
-    const C skin{198,145,112}, skinSide{170,116,88}, hair{alex ? 177 : 65, alex ? 105 : 43, alex ? 45 : 27}, hairLight{alex ? 205 : 91, alex ? 132 : 61, alex ? 57 : 37};
-    const C shirt{alex ? 91 : 45, alex ? 156 : 91, alex ? 65 : 158}, shirtDark{alex ? 63 : 31, alex ? 119 : 65, alex ? 47 : 111};
-    const C pants{48,63,112}, pantsDark{35,45,82}, shoe{55,42,35}, white{235,235,235}, eye{70,125,190}, mouth{115,65,48};
-    auto F=[&](int x,int y,int w,int h,const C& c){ SkinFill(s,x,y,w,h,c.r,c.g,c.b); };
-    auto Box=[&](int ox,int oy,int w,int h,int d,const C& c){
-        F(ox+d,oy,w,d,c); F(ox+d+w,oy,w,d,c); F(ox,oy+d,d,h,c);
-        F(ox+d,oy+d,w,h,c); F(ox+d+w,oy+d,d,h,c); F(ox+2*d+w,oy+d,w,h,c);
-    };
-    Box(0,0,8,8,8,skin); F(8,8,8,8,skin); F(16,8,8,8,skinSide);
-    F(8,0,8,8,hair); F(16,0,8,8,hairLight); F(0,8,8,8,hair); F(24,8,8,8,hair);
-    F(8,8,8,2,hair); F(8,10,1,2,hair); F(15,10,1,2,hair);
-    F(10,11,1,1,white); F(13,11,1,1,white); F(10,12,1,1,eye); F(13,12,1,1,eye); F(11,14,2,1,mouth);
-    Box(16,16,8,12,4,shirt); F(20,20,1,12,shirtDark); F(27,20,1,12,shirtDark);
-    Box(40,16,4,12,4,shirt); Box(32,48,4,12,4,shirt);
-    F(48,20,4,12,skin); F(40,20,4,12,skin); F(48,52,4,12,skin); F(32,52,4,12,skin);
-    Box(0,16,4,12,4,pants); Box(16,48,4,12,4,pants);
-    F(4,20,4,12,pantsDark); F(20,52,4,12,pantsDark);
-    F(0,28,4,4,shoe); F(16,60,4,4,shoe);
-    if (alex) for (int y=20;y<32;y++) SkinFill(s,55,y,1,1,0,0,0,0);
+static SkinPx SkinDefault() { // точная 64x64 текстура Steve, предоставленная пользователем
+    SkinPx s; s.w = kSteveSkinWidth; s.h = kSteveSkinHeight;
+    s.px.assign(kSteveSkinRGBA, kSteveSkinRGBA + sizeof(kSteveSkinRGBA));
     return s;
 }
 
@@ -2003,7 +1989,7 @@ static void SkinTick() { // каждый кадр (UI-поток): запуст�
         gSkinKey = key; gSkinReload = false; gSkinLoading = true;
         std::thread(SkinLoadThread, a ? a->type : -1, a ? a->name : std::string(), a ? a->token : std::string(), a ? a->refresh : std::string(), a ? a->uuid : std::string(), cfg.skinPath, cfg.capePath).detach();
     }
-    if (!gDefTex.v) { SkinPx d = SkinDefault(cfg.defaultSkin == 1); gDefTex = MakeTexUp(d); }
+    if (!gDefTex.v) { SkinPx d = SkinDefault(); gDefTex = MakeTexUp(d); }
     std::lock_guard<std::mutex> l(gSkinMu);
     if (!gSkinReady) return; gSkinReady = false;
     if (gSkinTex.v) { gSkinTex.v->Release(); gSkinTex = Tex(); } if (gCapeTex.v) { gCapeTex.v->Release(); gCapeTex = Tex(); }
@@ -2036,7 +2022,7 @@ static float gLookHY = 0, gLookHP = 0, gLookBY = 0;
 static void DrawSkinModel(ImDrawList* dl, ImVec2 c, float sc, bool follow, float userYaw) {
     ImGuiIO& io = ImGui::GetIO(); float dt = std::min(io.DeltaTime, 0.05f);
     if (gWaveT >= 0.f) { gWaveT += dt; if (gWaveT > 2.8f) { gWaveT = -1.f; gFollowOn = true; } }
-    SkinPose P; P.slim = gSkinTex.v ? (gSkinLocal ? cfg.skinSlim : gSkinSlim) : (cfg.defaultSkin == 1); P.cape = cfg.showCape && gHasCape && gCapeTex.v;
+    SkinPose P; P.slim = gSkinTex.v ? (gSkinLocal ? cfg.skinSlim : gSkinSlim) : false; P.cape = cfg.showCape && gHasCape && gCapeTex.v;
     float tHY = 0, tHP = 0, tBY = 0;
     if (follow && !gFollowOn) tHY = 0.30f; // до конца приветствия: голова повёрнута на зрителя
     if (follow && gFollowOn && ImGui::IsMousePosValid()) {
@@ -2609,13 +2595,6 @@ static void ScrSkins() {
     if (!cfg.skinPath.empty()) ImGui::TextWrapped("%s %s", T("Свой файл:", "Own file:"), PS(P(cfg.skinPath).filename()).c_str());
     else if (a && a->type != 0) ImGui::TextUnformatted(T("Скин аккаунта", "Account skin"));
     else ImGui::TextUnformatted(T("Стандартный скин", "Default skin"));
-    if (cfg.skinPath.empty() && (!a || a->type == 0)) {
-        const char* stdSkins[] = {"Steve", "Alex"};
-        if (ComboI(T("Стандартный персонаж", "Default character"), cfg.defaultSkin, stdSkins, 2)) {
-            if (gDefTex.v) { gDefTex.v->Release(); gDefTex = Tex(); }
-            SaveConfig();
-        }
-    }
     float bw = std::min(em * 22.f, ImGui::GetContentRegionAvail().x), bhh = em * 2.1f;
     ImGui::Dummy(ImVec2(0, em * .2f));
     if (FancyBtn(T("Выбрать скин (PNG)...", "Choose skin (PNG)..."), ImVec2(bw, bhh), gSoft)) {
